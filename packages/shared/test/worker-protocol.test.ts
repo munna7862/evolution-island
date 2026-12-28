@@ -10,6 +10,7 @@ import {
   formatSpeed,
   isSimSpeed,
   packCreatureSnapshot,
+  packWorldOverlay,
   SIM_SPEEDS,
   speedToTicksPerSecond,
 } from '../src/index.js';
@@ -58,6 +59,7 @@ describe('worker-protocol helpers', () => {
     expect(buf.lastMoveDir.buffer).toBe(buf.buffer);
     expect(buf.healthRatio.buffer).toBe(buf.buffer);
     expect(buf.call.buffer).toBe(buf.buffer);
+    expect(buf.lastAction.buffer).toBe(buf.buffer);
     expect(Array.from(buf.call).every((v) => v === 0)).toBe(true);
     expect(Array.from(buf.ids)).not.toContain(victim.id);
 
@@ -103,6 +105,7 @@ describe('worker-protocol helpers', () => {
       includeHash: false,
     });
     expect(fastSnap.worldHash).toBeNull();
+    expect(fastSnap.worldOverlay).toBeNull();
     expect(fastSnap.tick).toBe(1);
     expect(fastSnap.tribePopulations).toEqual([25, 25]);
 
@@ -130,6 +133,7 @@ describe('worker-protocol helpers', () => {
     expect(ready.type).toBe('ready');
     expect(ready.simVersion).toBe(SIM_VERSION);
     expect(ready.snapshot.ackSeq).toBe(2);
+    expect(ready.snapshot.worldOverlay).not.toBeNull();
     expect(ready.map.hash).toBe(world.map.hash);
   });
 
@@ -166,5 +170,28 @@ describe('call byte (Sprint 4.3)', () => {
     world.creatures[2]!.call = Number.NaN;
     const buf = packCreatureSnapshot(world);
     expect(Array.from(buf.call.slice(0, 4))).toEqual([255, 128, 0, 0]);
+  });
+});
+
+describe('lastAction and world overlay', () => {
+  it('packs lastAction and live territory/foodRatio buffers accurately', () => {
+    const world = createWorld({ preset: 'small', seed: 42 });
+    world.creatures[0]!.lastAction = 7; // ATTACK
+    world.territoryOwner[10] = 1;
+    world.territoryStamp[10] = world.tickCount;
+    world.territoryOwner[11] = 0;
+    world.territoryStamp[11] = world.tickCount - world.config.territory.decayTicks - 10;
+    world.map.maxFood[10] = 100;
+    world.map.food[10] = 50;
+
+    const cBuf = packCreatureSnapshot(world);
+    expect(cBuf.lastAction[0]).toBe(7);
+
+    const overlay = packWorldOverlay(world);
+    expect(overlay.width).toBe(world.map.width);
+    expect(overlay.height).toBe(world.map.height);
+    expect(overlay.territory[10]).toBe(1);
+    expect(overlay.territory[11]).toBe(-1); // decayed
+    expect(overlay.foodRatio[10]).toBe(128);
   });
 });

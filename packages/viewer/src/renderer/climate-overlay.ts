@@ -3,7 +3,7 @@ import type { ClimateStatus } from '@evolution-island/shared';
 /**
  * What the climate overlay draws (Sprint 7.2), in tiles: a disc per drought (amber) and flood
  * (blue), a ring for the food zone (green), and a frost wash over the whole map in winter. Kept
- * pure so tests can check it without WebGL; `MapView` turns it into Pixi graphics.
+ * pure so tests can check it without WebGL; `MapView` turns it into Three.js 3D overlays.
  */
 export interface ClimateShape {
   readonly kind: 'drought' | 'flood' | 'foodZone';

@@ -180,6 +180,7 @@ async function boot(): Promise<void> {
   const seedInput = requireEl('#seed-input', HTMLInputElement);
   const randomBtn = requireEl('#random-btn', HTMLButtonElement);
   const overlaysToggle = requireEl('#overlays-toggle', HTMLInputElement);
+  const viewModeBtn = requireEl('#view-mode-btn', HTMLButtonElement);
   const resetViewBtn = requireEl('#reset-view-btn', HTMLButtonElement);
   const playPauseBtn = requireEl('#play-pause-btn', HTMLButtonElement);
   const stepBtn = requireEl('#step-btn', HTMLButtonElement);
@@ -358,21 +359,31 @@ async function boot(): Promise<void> {
     }
   };
 
+  const syncViewModeUi = (): void => {
+    const is3d = mapView.getViewMode() === '3d';
+    viewModeBtn.textContent = is3d ? '3D' : 'Top-down';
+    viewModeBtn.setAttribute('aria-pressed', String(is3d));
+    viewModeBtn.classList.toggle('is-active', is3d);
+  };
+
   const updateStats = (): void => {
     if (currentMap === null) return;
     const cam = mapView.getCamera();
     const zoomPct = Math.round(cam.zoom * 100);
+    const modeLabel = mapView.getViewMode() === '3d' ? '3D' : 'Top';
+    syncViewModeUi();
     mapStatsEl.textContent =
       `${currentMap.preset} ${currentMap.width}×${currentMap.height}` +
       ` · hash ${currentMap.hash}` +
       ` · walkable ${currentMap.walkableCount.toLocaleString()}` +
       ` · chunks ${mapView.getVisibleChunkCount()}/${mapView.getChunkCount()}` +
-      ` · zoom ${zoomPct}%`;
+      ` · ${modeLabel} · zoom ${zoomPct}%`;
   };
 
   const updateHover = (tile: TileCoord | null): void => {
     if (tile === null || currentMap === null) {
-      hoverInfoEl.textContent = 'Drag to pan · Scroll to zoom · Double-click to fit';
+      hoverInfoEl.textContent =
+        'Drag to pan · Right-drag to orbit · Scroll to zoom · Double-click to fit';
       return;
     }
     const idx = tile.y * currentMap.width + tile.x;
@@ -396,6 +407,9 @@ async function boot(): Promise<void> {
       inspectAtTile(tile.x, tile.y);
     },
     onViewChange: updateStats,
+    onFollowChange: (id) => {
+      if (id === null) inspFollow.checked = false;
+    },
   });
 
   const stopRaf = (): void => {
@@ -620,6 +634,7 @@ async function boot(): Promise<void> {
       inspectorEl.hidden = true;
       inspFollow.checked = false;
       mapView.setFollow(null);
+      mapView.setSelected(null);
     }
     postToWorker({ type: 'inspect', runId: activeRunId, target });
   };
@@ -675,6 +690,7 @@ async function boot(): Promise<void> {
     if (inspectTarget === null) return;
     if (inspection === null) {
       inspectorEl.hidden = false;
+      mapView.setSelected(null);
       inspTitleEl.textContent =
         inspectTarget.kind === 'creature'
           ? "That creature's generation is over"
@@ -685,6 +701,10 @@ async function boot(): Promise<void> {
       return;
     }
     inspectorEl.hidden = false;
+    mapView.setSelected(
+      inspection.alive ? inspection.id : null,
+      !(latestSnapshot?.running ?? false),
+    );
     if (inspFollow.checked) mapView.setFollow(inspection.alive ? inspection.id : null);
     inspTitleEl.textContent =
       `${tribeName(inspection.tribeId)} #${inspection.id}` +
@@ -759,6 +779,7 @@ async function boot(): Promise<void> {
       renderCount,
       rendererType: mapView.getRendererType(),
       overlaysVisible: mapView.getOverlaysVisible(),
+      viewMode: mapView.getViewMode(),
       camera: mapView.getCamera(),
       mode: replayName !== null ? 'replay' : playing === null ? 'random' : 'checkpoint',
       replay: latestSnapshot.replay,
@@ -856,6 +877,9 @@ async function boot(): Promise<void> {
     get overlaysVisible() {
       return getState().overlaysVisible;
     },
+    get viewMode() {
+      return getState().viewMode;
+    },
     get camera() {
       return getState().camera;
     },
@@ -910,6 +934,9 @@ async function boot(): Promise<void> {
         y: buf.y[i]!,
       }));
     },
+    projectTile(tx: number, ty: number) {
+      return mapView.projectTileToViewport(tx, ty);
+    },
     get checkpointOptions() {
       return getState().checkpointOptions;
     },
@@ -950,9 +977,12 @@ async function boot(): Promise<void> {
         desiredSpeed = msg.snapshot.speed;
       }
 
-      mapView.setMap(msg.map);
-      mapView.setOverlaysVisible(overlaysToggle.checked);
-      mapView.setClimate(msg.snapshot.climate);
+      mapView.setMap(msg.map, undefined, false);
+      mapView.setOverlaysVisible(overlaysToggle.checked, false);
+      mapView.setClimate(msg.snapshot.climate, false);
+      if (msg.snapshot.worldOverlay !== null) {
+        mapView.setWorldOverlay(msg.snapshot.worldOverlay, false);
+      }
       mapView.setCreatureSnapshot(
         msg.snapshot.creatures,
         performance.now(),
@@ -965,7 +995,7 @@ async function boot(): Promise<void> {
       updateHover(null);
       updateHud();
       updatePlaybackUi();
-      if (msg.snapshot.running) {
+      if (msg.snapshot.running || msg.snapshot.climate.winter) {
         ensureRafRunning();
       } else {
         stopRaf();
@@ -982,7 +1012,10 @@ async function boot(): Promise<void> {
       latestSnapshot = msg.snapshot;
       if (msg.snapshot.replay !== null) showReplayStatus(msg.snapshot.replay);
       renderInspector(msg.snapshot.inspection);
-      mapView.setClimate(msg.snapshot.climate);
+      mapView.setClimate(msg.snapshot.climate, !msg.snapshot.running);
+      if (msg.snapshot.worldOverlay !== null) {
+        mapView.setWorldOverlay(msg.snapshot.worldOverlay, !msg.snapshot.running);
+      }
       if (msg.snapshot.ackSeq >= lastControlSeq) {
         desiredRunning = msg.snapshot.running;
         desiredSpeed = msg.snapshot.speed;
@@ -997,7 +1030,7 @@ async function boot(): Promise<void> {
       );
       updateHud();
       updatePlaybackUi();
-      if (msg.snapshot.running) {
+      if (msg.snapshot.running || msg.snapshot.climate.winter) {
         ensureRafRunning();
       }
       return;
@@ -1071,6 +1104,7 @@ async function boot(): Promise<void> {
     inspectorEl.hidden = true;
     inspFollow.checked = false;
     mapView.setFollow(null);
+    mapView.setSelected(null);
     dashboardEl.hidden = start === undefined && replayText === undefined;
     if (replayText === undefined) replayName = null;
     seedInput.value = String(seed);
@@ -1351,16 +1385,17 @@ async function boot(): Promise<void> {
       updateHud();
       return;
     }
-    if (event.code !== 'Space' || event.repeat) return;
     const active = document.activeElement;
-    if (
+    const isFormControl =
       active instanceof HTMLInputElement ||
       active instanceof HTMLSelectElement ||
       active instanceof HTMLTextAreaElement ||
-      active instanceof HTMLButtonElement
-    ) {
+      active instanceof HTMLButtonElement;
+    if (event.code === 'KeyV' && !event.repeat && !isFormControl) {
+      mapView.toggleViewMode();
       return;
     }
+    if (event.code !== 'Space' || event.repeat || isFormControl) return;
     event.preventDefault();
     togglePlayPause();
   });
@@ -1502,6 +1537,11 @@ async function boot(): Promise<void> {
 
   overlaysToggle.addEventListener('change', () => {
     mapView.setOverlaysVisible(overlaysToggle.checked);
+  });
+
+  viewModeBtn.addEventListener('click', (event) => {
+    blurMouseTarget(event);
+    mapView.toggleViewMode();
   });
 
   resetViewBtn.addEventListener('click', (event) => {

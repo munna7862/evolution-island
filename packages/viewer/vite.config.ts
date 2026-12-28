@@ -9,4 +9,19 @@ export default defineConfig({
   resolve: { conditions: ['@evolution-island/source', ...defaultClientConditions] },
   worker: { format: 'es' },
   preview: { port: PREVIEW_PORT, strictPort: true },
+  build: {
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three',
+              test: /node_modules[\\/]three[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

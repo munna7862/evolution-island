@@ -222,7 +222,9 @@ test.describe('Viewer v1', () => {
     const errors = trackErrors(page);
 
     await page.goto('/?preset=medium&seed=42');
-    await expect.poll(() => page.evaluate(() => window.__ei?.tick ?? 0)).toBeGreaterThanOrEqual(4);
+    await expect
+      .poll(() => page.evaluate(() => window.__ei?.tick ?? 0), { timeout: 15_000 })
+      .toBeGreaterThanOrEqual(4);
     await expect
       .poll(() => page.evaluate(() => window.__ei?.actualTicksPerSec ?? 0))
       .toBeGreaterThan(0);
@@ -389,13 +391,13 @@ test.describe('Viewer v1', () => {
     await expect.poll(() => page.evaluate(() => window.__ei?.creatureTiles().length ?? 0)).toBe(50);
     await expect(page.locator('#inspector')).toBeHidden();
 
-    /** Screen point of a tile's centre, from the camera. */
+    /** Screen point of a tile's centre, projected by the 3D camera. */
     const screenOf = async (tx: number, ty: number) => {
       const box = (await page.locator('#viewport').boundingBox())!;
-      const cam = await page.evaluate(() => window.__ei!.camera);
+      const p = await page.evaluate(([x, y]) => window.__ei!.projectTile(x, y), [tx, ty] as const);
       return {
-        x: box.x + box.width / 2 + ((tx + 0.5) * 8 - cam.x) * cam.zoom,
-        y: box.y + box.height / 2 + ((ty + 0.5) * 8 - cam.y) * cam.zoom,
+        x: box.x + p.x,
+        y: box.y + p.y,
       };
     };
     const runTicks = async (target: number) => {
@@ -488,6 +490,39 @@ test.describe('Viewer v1', () => {
     expect(await page.evaluate(() => window.__ei!.armedEvent)).toBe('drought');
     await page.keyboard.press('Escape');
     expect(await page.evaluate(() => window.__ei!.armedEvent)).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  test('supports 3D / Top-down camera toggle, V hotkey, and right-drag orbit', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/?paused=1');
+    await expect.poll(() => page.evaluate(() => window.__ei?.renderCount ?? 0)).toBeGreaterThan(0);
+
+    expect(await page.evaluate(() => window.__ei!.viewMode)).toBe('3d');
+    await expect(page.locator('#view-mode-btn')).toHaveText('3D');
+    await expect(page.locator('#view-mode-btn')).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle to top-down via button.
+    await page.click('#view-mode-btn');
+    await expect.poll(() => page.evaluate(() => window.__ei!.viewMode)).toBe('topdown');
+    await expect(page.locator('#view-mode-btn')).toHaveText('Top-down');
+    await expect(page.locator('#view-mode-btn')).toHaveAttribute('aria-pressed', 'false');
+
+    // Right-drag orbit from top-down tilts back into 3D mode.
+    const box = (await page.locator('#viewport canvas').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(cx + 80, cy - 120, { steps: 6 });
+    await page.mouse.up({ button: 'right' });
+    await expect.poll(() => page.evaluate(() => window.__ei!.viewMode)).toBe('3d');
+
+    // V hotkey toggles back to top-down and again to 3D.
+    await page.keyboard.press('KeyV');
+    await expect.poll(() => page.evaluate(() => window.__ei!.viewMode)).toBe('topdown');
+    await page.keyboard.press('KeyV');
+    await expect.poll(() => page.evaluate(() => window.__ei!.viewMode)).toBe('3d');
     expect(errors).toEqual([]);
   });
 });

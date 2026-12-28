@@ -11,7 +11,7 @@ A browser simulation where tribes of small AI creatures start knowing nothing an
 | `packages/sim-core` | The deterministic simulation: map generation, creatures, sensors, brains (MLP or NEAT), the genetic algorithm, climate and disasters. Same seed, config and sim version → the same world in Node and in every major browser. |
 | `packages/shared` | File formats (runs, checkpoints, replays, featured runs) and the viewer–worker protocol. |
 | `packages/trainer` | Headless Node CLI: trains, resumes, analyses, benchmarks and publishes runs. |
-| `packages/viewer` | The static web viewer (PixiJS; the simulation runs in a Web Worker): dashboard, inspector, family tree, world events, replays. |
+| `packages/viewer` | The static 3D web viewer (Three.js; the simulation runs in a Web Worker): low-poly island terrain, orbit/top-down camera (`V`), live territory/grazing visuals, winter snowfall, action effects, dashboard, inspector, family tree, world events, replays. |
 
 ## Quick start
 

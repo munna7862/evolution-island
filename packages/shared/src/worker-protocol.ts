@@ -46,6 +46,21 @@ export interface CreatureBuffer {
   readonly healthRatio: Uint8Array;
   /** The creature's call as allies hear it, 0..255 (0 = silent; Sprint 4.3). */
   readonly call: Uint8Array;
+  /** The creature's resolved action from the last tick (Action enum 0..8). */
+  readonly lastAction: Uint8Array;
+}
+
+/**
+ * Optional visual-only snapshot of live per-tile territory ownership and food fullness,
+ * sent at low cadence so the 3D viewer can show grazing and borders without changing sim-core.
+ */
+export interface WorldOverlayBuffer {
+  readonly width: number;
+  readonly height: number;
+  /** Per tile: owning tribe id (0..7) or -1 when unowned. */
+  readonly territory: Int8Array<ArrayBuffer>;
+  /** Per tile: current food / maxFood mapped to 0..255. */
+  readonly foodRatio: Uint8Array<ArrayBuffer>;
 }
 
 export interface TransferableMapData {
@@ -81,6 +96,8 @@ export interface SimSnapshot {
   readonly inspection: CreatureInspection | null;
   /** Winter, droughts, floods and the food zone now (Sprint 7.2). */
   readonly climate: ClimateStatus;
+  /** Throttled live territory & food fullness arrays for 3D terrain overlays (null when skipped). */
+  readonly worldOverlay: WorldOverlayBuffer | null;
 }
 
 /** The climate as the viewer shows it (Sprint 7.2). */
@@ -288,7 +305,7 @@ export type WorkerToMainMessage =
       readonly message: string;
     };
 
-export const CREATURE_STRIDE_BYTES = 16;
+export const CREATURE_STRIDE_BYTES = 17;
 
 function clampUint16(value: number): number {
   if (!Number.isFinite(value) || value <= 0) return 0;
@@ -308,6 +325,7 @@ function packExactLiving(world: World, count: number): CreatureBuffer {
   const lastMoveDir = new Int8Array(buffer, count * 13, count);
   const healthRatio = new Uint8Array(buffer, count * 14, count);
   const call = new Uint8Array(buffer, count * 15, count);
+  const lastAction = new Uint8Array(buffer, count * 16, count);
 
   const maxHealth = world.config.creature.maxHealth;
   let writeIdx = 0;
@@ -337,6 +355,7 @@ function packExactLiving(world: World, count: number): CreatureBuffer {
     call[writeIdx] = Number.isFinite(c.call)
       ? Math.round(Math.max(0, Math.min(1, c.call)) * 255)
       : 0;
+    lastAction[writeIdx] = c.lastAction;
     writeIdx++;
   }
 
@@ -356,6 +375,7 @@ function packExactLiving(world: World, count: number): CreatureBuffer {
     lastMoveDir,
     healthRatio,
     call,
+    lastAction,
   };
 }
 
@@ -364,6 +384,38 @@ export function packCreatureSnapshot(world: World): CreatureBuffer {
     ? Math.max(0, Math.trunc(world.livingCount))
     : 0;
   return packExactLiving(world, hintCount);
+}
+
+/**
+ * Packs live territory ownership (-1..7) and food fullness (0..255) into transferable typed arrays.
+ */
+export function packWorldOverlay(world: World): WorldOverlayBuffer {
+  const { width, height, food, maxFood } = world.map;
+  const total = width * height;
+  const territory = new Int8Array(new ArrayBuffer(total));
+  const foodRatio = new Uint8Array(new ArrayBuffer(total));
+  const owners = world.territoryOwner;
+  const decayTicks = world.config.territory.decayTicks;
+  const stamps = world.territoryStamp;
+  const nowTick = world.tickCount;
+
+  for (let i = 0; i < total; i++) {
+    const owner = owners[i]!;
+    if (owner >= 0 && nowTick - stamps[i]! <= decayTicks) {
+      territory[i] = owner > 127 ? 127 : owner;
+    } else {
+      territory[i] = -1;
+    }
+    const max = maxFood[i]!;
+    if (max > 0) {
+      const ratio = Math.round((food[i]! / max) * 255);
+      foodRatio[i] = ratio <= 0 ? 0 : ratio >= 255 ? 255 : ratio;
+    } else {
+      foodRatio[i] = 0;
+    }
+  }
+
+  return { width, height, territory, foodRatio };
 }
 
 export function countTribePopulations(world: World): number[] {
@@ -405,6 +457,7 @@ export interface SnapshotMeta {
   readonly speed: SimSpeed;
   readonly tickDurationMs: number;
   readonly includeHash: boolean;
+  readonly includeOverlay?: boolean;
   readonly replay?: ReplayStatus | null;
   readonly inspection?: CreatureInspection | null;
 }
@@ -427,6 +480,7 @@ export function buildSimSnapshot(world: World, meta: SnapshotMeta): SimSnapshot 
     replay: meta.replay ?? null,
     inspection: meta.inspection ?? null,
     climate: climateStatus(world),
+    worldOverlay: meta.includeOverlay ? packWorldOverlay(world) : null,
   };
 }
 
@@ -441,6 +495,6 @@ export function buildReadyMessage(
     preset: world.preset,
     seed: world.seed,
     map: extractTransferableMapData(world),
-    snapshot: buildSimSnapshot(world, meta),
+    snapshot: buildSimSnapshot(world, { ...meta, includeOverlay: true }),
   };
 }

@@ -69,6 +69,7 @@ const MAX_SPEED_SLICE_BUDGET_MS = 12;
  */
 const FIXED_HIGH_SPEED_SNAPSHOT_INTERVAL_MS = 12;
 const MAX_SPEED_SNAPSHOT_INTERVAL_MS = 33;
+const WORLD_OVERLAY_INTERVAL_MS = 250;
 const TPS_WINDOW_MS = 250;
 
 export class SimRunner {
@@ -97,6 +98,7 @@ export class SimRunner {
   private accumulatorMs = 0;
   private lastLoopTimeMs = 0;
   private lastSnapshotTimeMs = 0;
+  private lastOverlayTimeMs = Number.NEGATIVE_INFINITY;
   private tpsWindowStartMs = 0;
   private tpsWindowTicks = 0;
   private actualTicksPerSec = 0;
@@ -259,11 +261,18 @@ export class SimRunner {
       includeHash: !this.running,
     });
 
-    this.host.emit(ready, [
+    const transfer: ArrayBuffer[] = [
       ready.map.biomes.buffer,
       ready.map.maxFood.buffer,
       ready.snapshot.creatures.buffer,
-    ]);
+    ];
+    if (ready.snapshot.worldOverlay !== null) {
+      transfer.push(
+        ready.snapshot.worldOverlay.territory.buffer,
+        ready.snapshot.worldOverlay.foodRatio.buffer,
+      );
+    }
+    this.host.emit(ready, transfer);
     // TypeScript keeps `played` narrowed to null from above, though trackPlayed set it.
     const played = this.played as PlayedRun | null;
     if (played !== null) this.reportGenerations(played.run);
@@ -617,6 +626,7 @@ export class SimRunner {
     this.accumulatorMs = 0;
     this.lastLoopTimeMs = now;
     this.lastSnapshotTimeMs = now;
+    this.lastOverlayTimeMs = now;
     this.tpsWindowStartMs = now;
     this.tpsWindowTicks = 0;
     this.actualTicksPerSec = 0;
@@ -648,6 +658,9 @@ export class SimRunner {
   ): void {
     if (this.world === null) return;
     this.lastSnapshotTimeMs = nowMs;
+    const includeOverlay =
+      !this.running || nowMs - this.lastOverlayTimeMs >= WORLD_OVERLAY_INTERVAL_MS;
+    if (includeOverlay) this.lastOverlayTimeMs = nowMs;
     const snapshot = buildSimSnapshot(this.world, {
       runId: this.runId,
       ackSeq: this.lastAckSeq,
@@ -656,10 +669,15 @@ export class SimRunner {
       speed: this.speed,
       tickDurationMs,
       includeHash,
+      includeOverlay,
       replay: this.replayStatus(),
       inspection: this.inspection(),
     });
-    this.host.emit({ type: 'snapshot', snapshot }, [snapshot.creatures.buffer]);
+    const transfer: ArrayBuffer[] = [snapshot.creatures.buffer];
+    if (snapshot.worldOverlay !== null) {
+      transfer.push(snapshot.worldOverlay.territory.buffer, snapshot.worldOverlay.foodRatio.buffer);
+    }
+    this.host.emit({ type: 'snapshot', snapshot }, transfer);
   }
 
   private scheduleNextSlice(delayMs: number): void {
