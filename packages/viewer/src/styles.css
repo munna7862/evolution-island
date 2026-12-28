@@ -125,6 +125,12 @@ body {
   border-color: var(--accent);
 }
 
+#view-mode-btn.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .btn-primary {
   background: var(--accent-strong);
   border-color: var(--accent-strong);

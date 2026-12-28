@@ -170,7 +170,7 @@ Setting expectations up front, so tuning effort goes to the right places:
 | Simulation  | Pure TS package, no DOM, deterministic   |
 | RNG         | sfc32 (128-bit state), seeded via a string/integer hash (e.g. cyrb128) |
 | Trainer     | Node.js (headless, fast-forward; `worker_threads` for multi-seed runs) |
-| Viewer      | Vite + PixiJS (WebGL)                    |
+| Viewer      | Vite + Three.js (WebGL, 3D + top-down)   |
 | Charts      | uPlot (lightweight, fast)                |
 | Map noise   | Self-contained 2D simplex noise in `sim-core` (fed by the seeded RNG; zero external deps) |
 | Threading   | Simulation in a Web Worker; main thread renders |
@@ -202,7 +202,7 @@ evolution-island/
 │   │   │   └── config.ts
 │   │   └── test/
 │   ├── trainer/           # Node CLI: run N generations headless, save genomes
-│   ├── viewer/            # Vite + PixiJS spectator app
+│   ├── viewer/            # Vite + Three.js 3D spectator app
 │   └── shared/            # types, serialization (genomes, snapshots, replays), worker message protocol
 ├── docs/
 │   ├── master-plan.md     # this file
@@ -708,3 +708,7 @@ Most should be settled before/during Phase 1; later ones say when. Defaults are 
 **2026-11-26 — Phase 10 (publish)** — Phase 9 (LLM chiefs) skipped for now at the user's request
 - The viewer is a static site (relative URLs), deployed to GitHub Pages by `.github/workflows/pages.yml` on every push to `main`. Featured runs (Medium and Small, seed 42) are published next to it with `pnpm featured`; a test fails when they go stale.
 - Share links: the address bar always holds `preset`, `seed` and `v` (+ `run` for a featured run); **Copy link**; links from another simVersion open with a note. A seed link's map hash in the browser equals Node's (e2e).
+
+**2026-12-27 — 3D viewer upgrade (Three.js)**
+- Replaced PixiJS with Three.js inside `packages/viewer` (`sim-core` and `simVersion` 15 unchanged; all existing runs, replays, and cross-browser golden hashes remain valid).
+- Added viewer-derived `heightmap.ts`, chunked flat-shaded low-poly island terrain with seamless ocean/seabed, instanced trees/rocks/hotspot crystals/banners, terrain-conforming spawn/climate overlays, 8 distinct 3D creature silhouettes with action animations/particles, floating billboard health bar for selected creatures, winter snowfall particles, live territory border & grazing tinting (via throttled non-hashed `WorldOverlayBuffer` + `lastAction` byte in `shared/worker-protocol.ts`), `3D / Top-down` camera toggle (`V`), chase-cam follow framing, fast heightmap ray-march picking, direct creature body clicks, and Three.js vendor chunk splitting.

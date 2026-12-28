@@ -44,6 +44,7 @@ export interface EvolutionIslandDebugState {
   readonly renderCount: number;
   readonly rendererType: string;
   readonly overlaysVisible: boolean;
+  readonly viewMode: '3d' | 'topdown';
   readonly camera: CameraState;
   /**
    * `random`: random-policy creatures; `checkpoint`: a loaded run's champions, evolving on;
@@ -90,6 +91,8 @@ export interface EvolutionIslandDebugHook extends EvolutionIslandDebugState {
   inspect(target: InspectTarget): void;
   /** Every living creature's tile in the latest snapshot. */
   creatureTiles(): { readonly id: number; readonly x: number; readonly y: number }[];
+  /** Projects a tile's center onto CSS pixel coordinates relative to `#viewport`. */
+  projectTile(tx: number, ty: number): { readonly x: number; readonly y: number };
 }
 
 declare global {

@@ -55,6 +55,7 @@ export {
   formatSpeed,
   isSimSpeed,
   packCreatureSnapshot,
+  packWorldOverlay,
   SIM_SPEEDS,
   speedToTicksPerSecond,
   type CreatureBuffer,
@@ -69,6 +70,7 @@ export {
   type SnapshotMeta,
   type TransferableMapData,
   type WorkerToMainMessage,
+  type WorldOverlayBuffer,
 } from './worker-protocol.js';
 export {
   assertRunStateCompatible,
