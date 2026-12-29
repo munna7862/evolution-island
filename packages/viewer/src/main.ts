@@ -1,4 +1,6 @@
+import { setupComparison } from './comparison.js';
 import {
+  checkpointDirName,
   featuredRunsPlayable,
   formatSpeed,
   parseReplay,
@@ -282,6 +284,14 @@ async function boot(): Promise<void> {
   let playingFound: FoundCheckpoint | null = null;
   let tribeChoice: number | null = null;
   // Replays (Sprint 5.2): the name of the replay file playing (null if none) and export requests.
+  let intent = 0;
+  let sourceRun: string | null = null;
+  let replaySource: string | undefined;
+  const compare = requireEl('#compare', HTMLButtonElement);
+  const dialog = requireEl('#comparison', HTMLDialogElement);
+  const replayTools = requireEl('#replay-tools', HTMLElement);
+  const progress = requireEl('#replay-progress', HTMLProgressElement);
+  const advance = requireEl('#advance-replay', HTMLButtonElement);
   let replayName: string | null = null;
   let nextExportRequestId = 1;
   const pendingExports = new Map<number, ExportRequestEntry>();
@@ -969,6 +979,8 @@ async function boot(): Promise<void> {
 
     if (msg.type === 'ready') {
       if (msg.runId !== activeRunId) return;
+      // Ready carries a generic snapshot. Replay counters arrive on subsequent steps.
+      if (replayName !== null) advance.disabled = false;
       currentMap = msg.map;
       currentSeed = msg.seed;
       latestSnapshot = msg.snapshot;
@@ -1095,6 +1107,11 @@ async function boot(): Promise<void> {
     start?: EvolutionStart,
     replayText?: string,
   ): void => {
+    replaySource = replayText;
+    replayTools.hidden = replayText === undefined;
+    compare.hidden = featuredRun === null;
+    if (dialog.open) dialog.close();
+    runInfoEl.setAttribute('aria-live', 'polite');
     exportReplayBtn.hidden = start === undefined && replayText === undefined;
     dashboard.reset();
     treeTribe = null;
@@ -1146,7 +1163,11 @@ async function boot(): Promise<void> {
     playingFound = null;
     featuredRun = null;
     featuredSelect.value = '';
+    intent++;
     replayName = name;
+    progress.max = file.ticks;
+    progress.value = 0;
+    advance.disabled = true;
     checkpointSelect.selectedIndex = -1;
     setRunMessage(`Replay ${name}: tick 0 / ${file.ticks}`, false);
     startWorld(file.preset, file.seed, undefined, text);
@@ -1155,6 +1176,9 @@ async function boot(): Promise<void> {
   /** The run message while a replay plays: progress, or the first divergence. */
   const showReplayStatus = (status: ReplayStatus): void => {
     if (replayName === null) return;
+    progress.value = status.played;
+    advance.disabled = status.mismatch !== null || status.played >= status.ticks;
+    runInfoEl.setAttribute('aria-live', advance.disabled || !desiredRunning ? 'polite' : 'off');
     if (status.mismatch !== null) {
       const m = status.mismatch;
       setRunMessage(
@@ -1188,6 +1212,8 @@ async function boot(): Promise<void> {
 
   /** Random-policy world on a generated map (the default mode). */
   const generateAndRun = (preset: MapPresetId, rawSeed: string | Seed): void => {
+    intent++;
+    if (replayName !== null) setRunMessage('', false);
     const seed = typeof rawSeed === 'number' ? rawSeed : parseSeed(rawSeed, 42);
     featuredRun = null;
     featuredSelect.value = '';
@@ -1201,14 +1227,26 @@ async function boot(): Promise<void> {
   };
 
   /** Plays a saved checkpoint: its map (preset + seed) and its tribes' hall-of-fame genomes. */
-  const playCheckpoint = async (found: FoundCheckpoint): Promise<void> => {
+  const playCheckpoint = async (found: FoundCheckpoint, all = false): Promise<void> => {
+    const ticket = ++intent;
     let start: EvolutionStart;
     try {
-      start = onlyTribe(await loadCheckpoint(found, runSources, expectedCheckpoint), tribeChoice);
+      start = onlyTribe(
+        await loadCheckpoint(found, runSources, expectedCheckpoint),
+        all ? null : tribeChoice,
+      );
     } catch (error: unknown) {
+      if (ticket !== intent) return;
       setRunMessage(`Can't play ${found.label}: ${errorMessage(error)}`, true);
       return;
     }
+    if (ticket !== intent) return;
+    if (all) {
+      tribeChoice = null;
+      tribeSelect.value = 'all';
+    }
+    featuredRun = sourceRun;
+    featuredSelect.value = featuredRun ?? '';
     const { preset, seed, generation } = found.checkpoint;
     playing = {
       label: found.label,
@@ -1226,16 +1264,43 @@ async function boot(): Promise<void> {
     startWorld(preset, seed, start);
   };
 
+  const openComparison = setupComparison(dialog, (found) => {
+    void playCheckpoint(found, true);
+  });
+  compare.addEventListener('click', () => {
+    const run = featuredRuns?.runs.find((r) => r.name === featuredRun);
+    if (run && sourceRun === featuredRun)
+      openComparison(run.name, shownCheckpoints, run.generations.length);
+  });
+
   /**
    * New files picked or dropped, or a featured run (`featured`: its name, Phase 10): list their
    * checkpoints and play the latest.
    */
   const loadRunSources = async (
+    ticket: number,
     sources: readonly RunFileSource[],
     featured: string | null = null,
     generation: number | null = null,
   ): Promise<void> => {
-    const scan = await scanRunFiles(sources);
+    const raw = await scanRunFiles(sources);
+    if (ticket !== intent) return;
+    const run = featuredRuns?.runs.find((r) => r.name === featured);
+    const scan =
+      run === undefined
+        ? raw
+        : {
+            ...raw,
+            checkpoints: raw.checkpoints.filter(
+              ({ checkpoint: c, dir }) =>
+                c.seed === run.seed &&
+                c.preset === run.preset &&
+                c.simVersion === SIM_VERSION &&
+                c.configHash === expectedCheckpoint.configHash &&
+                run.generations.includes(c.generation) &&
+                dir === 'checkpoints/' + checkpointDirName(c.generation) + '/',
+            ),
+          };
     const latest = defaultCheckpoint(scan);
     // A link's generation (Phase 10), if the run has it; else the latest.
     const first =
@@ -1247,13 +1312,22 @@ async function boot(): Promise<void> {
               c.checkpoint.generation === generation,
           )) ?? latest;
     if (first === null) {
-      const why = scan.problems[0] ?? 'no checkpoint.json among the files (pick a run folder)';
+      featuredSelect.value = featuredRun ?? '';
+      const why =
+        scan.problems[0] ??
+        (run
+          ? 'no compatible published checkpoints'
+          : 'no checkpoint.json among the files (pick a run folder)');
       setRunMessage(`No saved generation found: ${why}`, true);
       return;
     }
+    // The dialog's choices belong to the old sources, even while new genomes are loading.
+    if (dialog.open) dialog.close();
     runSources = sources;
     runCheckpoints = scan.checkpoints;
-    featuredRun = featured;
+    sourceRun = featured;
+    compare.hidden = true;
+    playingFound = null;
     featuredSelect.value = featured ?? '';
     runSelect.replaceChildren(
       ...runNames(runCheckpoints).map((name) => {
@@ -1307,9 +1381,11 @@ async function boot(): Promise<void> {
     featured: string | null = null,
     generation: number | null = null,
   ): void => {
+    const ticket = ++intent;
     sources
-      .then((list) => loadRunSources(list, featured, generation))
+      .then((list) => loadRunSources(ticket, list, featured, generation))
       .catch((error: unknown) => {
+        if (ticket !== intent) return;
         setRunMessage(`Could not read the run: ${errorMessage(error)}`, true);
       });
   };
@@ -1337,11 +1413,22 @@ async function boot(): Promise<void> {
     togglePlayPause();
   });
 
-  stepBtn.addEventListener('click', (event) => {
-    blurMouseTarget(event);
+  const step = (ticks: number): void => {
     desiredRunning = false;
     updatePlaybackUi();
-    postToWorker({ type: 'step', runId: activeRunId, seq: nextSeq(), ticks: 1 });
+    postToWorker({ type: 'step', runId: activeRunId, seq: nextSeq(), ticks });
+  };
+  stepBtn.addEventListener('click', (event) => {
+    blurMouseTarget(event);
+    step(1);
+  });
+  advance.addEventListener('click', () => {
+    step(10);
+  });
+  requireEl('#restart-replay', HTMLButtonElement).addEventListener('click', () => {
+    if (replayName === null || replaySource === undefined) return;
+    desiredRunning = false;
+    playReplayText(replayName, replaySource);
   });
 
   for (const btn of speedButtons) {
@@ -1380,6 +1467,7 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (dialog.open) return;
     if (event.code === 'Escape' && armedEvent !== null) {
       armedEvent = null;
       updateHud();
@@ -1445,12 +1533,14 @@ async function boot(): Promise<void> {
     const file = replayInput.files?.[0];
     replayInput.value = '';
     if (file === undefined) return;
+    const ticket = ++intent;
     file
       .text()
       .then((text) => {
-        playReplayText(file.name, text);
+        if (ticket === intent) playReplayText(file.name, text);
       })
       .catch((error: unknown) => {
+        if (ticket !== intent) return;
         setRunMessage(`Could not read ${file.name}: ${errorMessage(error)}`, true);
       });
   });
@@ -1520,17 +1610,21 @@ async function boot(): Promise<void> {
     dropOverlay.hidden = true;
     if (event.dataTransfer === null) return;
     event.preventDefault();
+    const ticket = ++intent;
     const dropped = sourcesFromDrop(event.dataTransfer);
     dropped
       .then(async (sources) => {
+        if (ticket !== intent) return;
         const replay = sources.find((s) => s.path.endsWith('.replay.json'));
         if (replay !== undefined && sources.length === 1) {
-          playReplayText(replay.path, await replay.text());
+          const text = await replay.text();
+          if (ticket === intent) playReplayText(replay.path, text);
           return;
         }
         loadRunSafely(Promise.resolve(sources));
       })
       .catch((error: unknown) => {
+        if (ticket !== intent) return;
         setRunMessage(`Could not read the dropped files: ${errorMessage(error)}`, true);
       });
   });
@@ -1590,6 +1684,7 @@ async function boot(): Promise<void> {
   generateAndRun(initial.preset, initial.seed);
   const notice = versionNotice(initial.linkVersion);
   if (notice !== null) setRunMessage(notice, true);
+  const initialIntent = intent;
   await initialReadyPromise;
 
   // Featured runs (Phase 10): listed if the site has them and this build can play them. The menu
@@ -1612,7 +1707,11 @@ async function boot(): Promise<void> {
     placeholder.textContent =
       manifest === null ? 'No trained runs here' : 'Trained runs are outdated';
   }
-  if (initial.run !== null && !playFeatured(initial.run, initial.generation)) {
+  if (
+    intent === initialIntent &&
+    initial.run !== null &&
+    !playFeatured(initial.run, initial.generation)
+  ) {
     setRunMessage(`This site has no trained run "${initial.run}"`, true);
   }
 }

@@ -593,3 +593,73 @@ body {
 #featured-select {
   width: 15em;
 }
+
+#comparison {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  width: min(36rem, 94vw);
+  padding: clamp(10px, 3vw, 22px);
+  font-size: 0.9rem;
+}
+#comparison::backdrop {
+  background: rgb(3 9 16 / 80%);
+}
+#comparison h2 {
+  margin: 0 0 0.25rem;
+  color: var(--accent);
+}
+#comparison label {
+  margin-right: 1rem;
+}
+#comparison select {
+  padding: 0.4rem;
+}
+#comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: clamp(0.75rem, 3vw, 0.9rem);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+#comparison th:first-child {
+  text-align: left;
+}
+#comparison th,
+#comparison td {
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px solid var(--border);
+}
+#comparison thead,
+#comparison td:last-child {
+  color: var(--accent);
+}
+#comparison form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+#comparison button:disabled {
+  opacity: 0.55;
+}
+#compare[hidden] {
+  display: none;
+}
+#replay-progress {
+  width: 7rem;
+  accent-color: var(--accent);
+  vertical-align: middle;
+}
+.topbar {
+  max-height: 55dvh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.run-controls,
+.run-controls .field,
+.run-controls select {
+  min-width: 0;
+  max-width: 100%;
+}
