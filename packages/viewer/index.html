@@ -185,9 +185,40 @@
             <span>Tribe</span>
             <select id="tribe-select" name="tribe"></select>
           </label>
+          <button type="button" class="btn" id="compare" aria-haspopup="dialog" hidden>
+            Compare generations
+          </button>
+          <div id="replay-tools" hidden>
+            <progress id="replay-progress" aria-label="Replay progress"></progress>
+            <button type="button" class="btn" id="restart-replay">Restart paused</button>
+            <button type="button" class="btn" id="advance-replay">+10 ticks</button>
+          </div>
           <span id="run-info" class="run-info" role="status"></span>
         </div>
       </header>
+      <dialog id="comparison" aria-labelledby="comparison-title">
+        <h2 id="comparison-title">Compare generations</h2>
+        <small></small>
+        <p>
+          Score is the best saved hall-of-fame benchmark so far (higher is better). Next size is the
+          number of creatures allocated for the following generation.
+        </p>
+        <label
+          >A
+          <select id="gen-a"></select
+        ></label>
+        <label
+          >B
+          <select id="gen-b"></select
+        ></label>
+        <p role="status"></p>
+        <table aria-label="Saved generation comparison"></table>
+        <form method="dialog">
+          <button type="button" class="btn" id="watch-a">Watch A</button>
+          <button type="button" class="btn" id="watch-b">Watch B</button>
+          <button class="btn">Close</button>
+        </form>
+      </dialog>
 
       <div class="stage-area">
         <main id="viewport" aria-label="Evolution Island map canvas"></main>

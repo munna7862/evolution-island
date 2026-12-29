@@ -299,6 +299,32 @@ test.describe('Loading a trained run (Sprint 3.3)', () => {
       mismatch: null,
     });
     await expect(page.locator('#run-info')).toHaveText(/finished, every hash matched/);
+    const progress = page.getByRole('progressbar', { name: 'Replay progress' });
+    await expect(progress).toHaveJSProperty('value', 700);
+    await page.click('#restart-replay');
+    await expect(progress).toHaveJSProperty('value', 0);
+    await page.click('#advance-replay');
+    await expect(progress).toHaveJSProperty('value', 10);
+    await page.locator('#replay-input').setInputFiles({
+      name: 'divergent.replay.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          ...(JSON.parse(text) as object),
+          ticks: 5,
+          events: [],
+          hashEvery: 5,
+          hashes: [{ tick: 5, hash: '0000000000000000' }],
+        }),
+      ),
+    });
+    await expect(progress).toHaveJSProperty('max', 5);
+    await page.click('#advance-replay');
+    await expect(page.locator('#run-info')).toContainText('DIVERGED at tick 5');
+    await expect(page.locator('#advance-replay')).toBeDisabled();
+    await page.click('#restart-replay');
+    await expect(progress).toHaveJSProperty('value', 0);
+    await expect(page.locator('#advance-replay')).toBeEnabled();
     expect(errors).toEqual([]);
   });
 

@@ -63,3 +63,32 @@ test.describe('Publishing (Phase 10)', () => {
       .toMatch(/made with simulation v\d+/);
   });
 });
+
+test('compare published checkpoints by keyboard and watch either side on mobile', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.route('**/gen-0080/checkpoint.json', (route) => route.fulfill({ body: '{' }));
+  await page.goto('./?run=medium-42&gen=150&paused=1');
+  const trigger = page.locator('#compare');
+  await expect(trigger).toBeVisible({ timeout: 15000 });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('small')).toContainText('4 of 5');
+  await expect(dialog.locator('table')).toContainText('541.96');
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await page.selectOption('#gen-a', '300');
+  await expect(page.locator('#watch-a')).toBeDisabled();
+  await page.selectOption('#gen-b', '1');
+  await page.click('#watch-b');
+  await expect.poll(() => new URL(page.url()).searchParams.get('gen')).toBe('1');
+  await trigger.click();
+  await page.click('#watch-a');
+  await expect.poll(() => new URL(page.url()).searchParams.get('gen')).toBe('300');
+  expect(new URL(page.url()).searchParams.get('run')).toBe('medium-42');
+});

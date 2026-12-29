@@ -34,6 +34,12 @@ Load the run folder in the viewer with **Load run…** (or drop it on the map) t
 | `pnpm featured run...` | Publish trained runs with the viewer (`packages/viewer/public/runs`) |
 | `pnpm test`, `pnpm test:browser`, `pnpm test:e2e` | Unit tests; golden hashes in Chromium, Firefox and WebKit; viewer end-to-end |
 
+## Spectator controls
+
+Pick a **Trained** run, then **Compare generations**. Choose two published checkpoints. Each tribe’s score is its best saved benchmark at that point, which may come from an earlier champion. Next size is the allocation for the following generation. Change subtracts A from B before rounding. **Watch A** and **Watch B** open all tribes at the selected checkpoint and update the share link.
+
+Load a replay to see tick progress. **Restart paused** returns to tick zero. **+10 ticks** pauses and advances up to ten ticks, stopping at the end or the first hash mismatch. **Step** still advances one tick.
+
 ## Share links
 
 `?preset=large&seed=1234&v=15` opens the same map on any machine running simulation version 15 (`&run=medium-42&gen=150` opens a featured run at a saved generation). A link made by another version still opens, with a note that the world may differ.
